@@ -12,6 +12,8 @@ import { NightEvent, Host, EventStatus, VibeTag, EntryType, VIBE_CONFIG } from '
 declare global {
   // eslint-disable-next-line no-var
   var __nm_last_sim: number | undefined
+  // eslint-disable-next-line no-var
+  var __nm_sim_running: boolean | undefined
 }
 
 // ── Input type for createEvent ────────────────────────────────────────────────
@@ -139,31 +141,41 @@ export async function createUser(
 }
 
 /**
- * Simulate live crowd activity — two atomic SQL statements.
- * Throttled to run at most once every 4 seconds.
+ * Simulate live crowd activity — single CTE query (one connection, atomic).
+ * Throttled to once every 4 s; skipped entirely if a run is already in-flight.
  */
 export async function simulateUpdates(): Promise<void> {
   const now = Date.now()
+  if (global.__nm_sim_running) return
   if (global.__nm_last_sim && now - global.__nm_last_sim < 4_000) return
+
+  global.__nm_sim_running = true
   global.__nm_last_sim = now
 
-  await prisma.$executeRaw`
-    UPDATE events
-    SET
-      attendee_count = GREATEST(1, attendee_count + (floor(random() * 9) - 3)::int),
-      updated_at     = NOW()
-    WHERE NOT (status = 'dying' AND attendee_count <= 2)
-  `
-
-  await prisma.$executeRaw`
-    UPDATE events
-    SET
-      status      = CASE
-                      WHEN attendee_count >= 80 THEN 'peak'::event_status
-                      WHEN attendee_count >= 40 THEN 'getting_lit'::event_status
-                      WHEN attendee_count >= 15 THEN 'starting'::event_status
-                      ELSE                           'dying'::event_status
-                    END,
-      updated_at  = NOW()
-  `
+  try {
+    // One round-trip: update counts then derive status in the same CTE.
+    await prisma.$executeRaw`
+      WITH updated AS (
+        UPDATE events
+        SET
+          attendee_count = GREATEST(1, attendee_count + (floor(random() * 9) - 3)::int),
+          updated_at     = NOW()
+        WHERE NOT (status = 'dying' AND attendee_count <= 2)
+        RETURNING id, attendee_count
+      )
+      UPDATE events e
+      SET
+        status = CASE
+                   WHEN u.attendee_count >= 80 THEN 'peak'::event_status
+                   WHEN u.attendee_count >= 40 THEN 'getting_lit'::event_status
+                   WHEN u.attendee_count >= 15 THEN 'starting'::event_status
+                   ELSE                             'dying'::event_status
+                 END,
+        updated_at = NOW()
+      FROM updated u
+      WHERE e.id = u.id
+    `
+  } finally {
+    global.__nm_sim_running = false
+  }
 }
