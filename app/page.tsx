@@ -269,7 +269,15 @@ export default function Home() {
 
       {/* ── Event detail overlay ── */}
       {selected && (
-        <EventDetail event={selected} onClose={() => setSelected(null)} />
+        <EventDetail
+          event={selected}
+          user={user}
+          onClose={() => setSelected(null)}
+          onDeleted={(id) => {
+            setEvents((prev) => prev.filter((e) => e.id !== id))
+            setSelected(null)
+          }}
+        />
       )}
     </div>
   )

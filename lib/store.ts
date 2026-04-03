@@ -55,8 +55,9 @@ function mapEvent(e: DbEventWithHost): NightEvent {
     entryType: e.entryType as EntryType,
     distance: e.distance,
     description: e.description ?? undefined,
+    hostUserId: e.host.user.id,
     host: {
-      name: e.host.user.name,   // ← always from AppUser
+      name: e.host.user.name,
       emoji: e.host.emoji,
       bio: e.host.bio,
       hostedCount: e.host.hostedCount,
@@ -119,6 +120,24 @@ export async function createEvent(data: CreateEventInput): Promise<NightEvent> {
   })
 
   return mapEvent(row)
+}
+
+/**
+ * Delete an event. Returns false if the event doesn't exist or the caller
+ * is not the host — never throws for those cases.
+ */
+export async function deleteEvent(
+  eventId: string,
+  requestingUserId: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const row = await prisma.event.findUnique({
+    where: { id: eventId },
+    include: { host: { select: { userId: true } } },
+  })
+  if (!row) return { ok: false, reason: 'not_found' }
+  if (row.host.userId !== requestingUserId) return { ok: false, reason: 'forbidden' }
+  await prisma.event.delete({ where: { id: eventId } })
+  return { ok: true }
 }
 
 /**

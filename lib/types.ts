@@ -39,6 +39,8 @@ export interface NightEvent {
   entryType: EntryType
   distance: number
   host: Host
+  /** AppUser.id of whoever created this event — used to gate host-only actions */
+  hostUserId: string
   description?: string
 }
 

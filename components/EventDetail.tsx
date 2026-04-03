@@ -1,11 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { NightEvent, VIBE_CONFIG, STATUS_CONFIG, ENTRY_CONFIG, nameToColor } from '@/lib/types'
+import { NightEvent, UserProfile, VIBE_CONFIG, STATUS_CONFIG, ENTRY_CONFIG, nameToColor } from '@/lib/types'
+import { apiFetch } from '@/lib/api-fetch'
 
 interface Props {
   event: NightEvent
+  user: UserProfile | null
   onClose: () => void
+  onDeleted: (id: string) => void
 }
 
 function formatTime(iso: string) {
@@ -22,9 +25,28 @@ function formatDate(iso: string) {
   return `Started ${Math.floor(diff / 60)}h ago`
 }
 
-export default function EventDetail({ event, onClose }: Props) {
+export default function EventDetail({ event, user, onClose, onDeleted }: Props) {
   const [joined, setJoined] = useState(false)
   const [requested, setRequested] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const isHost = !!user?.id && user.id === event.hostUserId
+
+  async function handleDelete() {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const res = await apiFetch(`/api/events/${event.id}`, { method: 'DELETE' })
+      if (!res.ok && res.status !== 204) throw new Error('Failed to delete')
+      onDeleted(event.id)
+      onClose()
+    } catch {
+      setDeleteError('Could not delete. Try again.')
+      setDeleting(false)
+    }
+  }
 
   const vibe = VIBE_CONFIG[event.vibe]
   const status = STATUS_CONFIG[event.status]
@@ -164,7 +186,14 @@ export default function EventDetail({ event, onClose }: Props) {
               </div>
 
               {/* CTA Button */}
-              {event.entryType === 'invite' ? (
+              {isHost ? (
+                <div
+                  className="rounded-2xl p-4 text-center"
+                  style={{ background: `${vibe.color}12`, border: `1px solid ${vibe.color}30` }}
+                >
+                  <p className="text-white/50 text-sm font-semibold">You&apos;re hosting this event</p>
+                </div>
+              ) : event.entryType === 'invite' ? (
                 <div className="glass rounded-2xl p-4 text-center">
                   <p className="text-white/40 text-sm">🔴 Invite only — you need to know someone</p>
                 </div>
@@ -188,6 +217,49 @@ export default function EventDetail({ event, onClose }: Props) {
                 >
                   {event.entryType === 'open' ? '🚀 I\'m heading there' : '✉️ Request to Join'}
                 </button>
+              )}
+
+              {/* Host-only: delete */}
+              {isHost && (
+                <div className="mt-4">
+                  {confirmDelete ? (
+                    <div className="glass rounded-2xl p-4">
+                      <p className="text-white/70 text-sm font-semibold text-center mb-3">
+                        Delete this event?
+                      </p>
+                      <p className="text-white/35 text-xs text-center mb-4">
+                        This can&apos;t be undone. Everyone will lose access.
+                      </p>
+                      {deleteError && (
+                        <p className="text-red-400/80 text-xs text-center mb-3">{deleteError}</p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => { setConfirmDelete(false); setDeleteError(null) }}
+                          disabled={deleting}
+                          className="flex-1 py-3 rounded-xl border border-white/10 text-white/50 text-sm font-semibold hover:text-white/70 transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => void handleDelete()}
+                          disabled={deleting}
+                          className="flex-1 py-3 rounded-xl font-semibold text-sm text-white transition-all active:scale-95 disabled:opacity-50"
+                          style={{ background: '#ef4444' }}
+                        >
+                          {deleting ? 'Deleting…' : 'Delete'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmDelete(true)}
+                      className="w-full py-3 rounded-2xl text-red-400/70 text-sm font-semibold border border-red-400/15 hover:border-red-400/30 hover:text-red-400 transition-colors"
+                    >
+                      Delete event
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
